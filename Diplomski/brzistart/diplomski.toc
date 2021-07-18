@@ -1,0 +1,25 @@
+\babel@toc {croatian}{}
+\contentsline {chapter}{\numberline {1}Uvod}{1}
+\contentsline {chapter}{\numberline {2}Udaljeno spremanje podataka}{3}
+\contentsline {section}{\numberline {2.1}Spremanje podataka u ra\IeC {\v c}unalni oblak}{3}
+\contentsline {section}{\numberline {2.2}Raspodijeljeno spremanje podataka}{6}
+\contentsline {chapter}{\numberline {3}Shamirova shema tajnog dijeljenja}{9}
+\contentsline {section}{\numberline {3.1}Osnovna ideja}{10}
+\contentsline {subsection}{\numberline {3.1.1}Lagrangeovi polinomi}{10}
+\contentsline {subsection}{\numberline {3.1.2}Aritmetika kona\IeC {\v c}nih polja}{11}
+\contentsline {section}{\numberline {3.2}Ponovno kori\IeC {\v s}tenje koeficijenata polinoma}{12}
+\contentsline {section}{\numberline {3.3}Ostale metode zasnovane na podjeli tajne}{12}
+\contentsline {subsection}{\numberline {3.3.1}Podjela tajne koriste\IeC {\'c}i kineski teorem o ostacima}{13}
+\contentsline {subsection}{\numberline {3.3.2}Blakelyeva shema}{13}
+\contentsline {chapter}{\numberline {4}Odre\IeC {\dj }ivanje parametara}{15}
+\contentsline {chapter}{\numberline {5}Programsko ostvarenje}{27}
+\contentsline {section}{\numberline {5.1}Ostvarenje Shamirovog tajnog dijeljenja}{27}
+\contentsline {subsection}{\numberline {5.1.1}Stvaranje dijelova}{28}
+\contentsline {subsection}{\numberline {5.1.2}Oporavak tajne}{29}
+\contentsline {section}{\numberline {5.2}Spremanje podataka}{32}
+\contentsline {section}{\numberline {5.3}Pra\IeC {\'c}enje promjena u odabranoj mapi}{34}
+\contentsline {section}{\numberline {5.4}Grafi\IeC {\v c}ko su\IeC {\v c}elje}{35}
+\contentsline {subsection}{\numberline {5.4.1}Upravljanje klijentima}{35}
+\contentsline {subsection}{\numberline {5.4.2}Upravljanje datotekama}{40}
+\contentsline {chapter}{\numberline {6}Zaklju\IeC {\v c}ak}{42}
+\contentsline {chapter}{Literatura}{43}

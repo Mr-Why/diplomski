@@ -1,0 +1,11 @@
+*.bin
+*.pyc
+*.csv
+*kB*
+*MB*
+*GB*
+rez*
+launch.json
+results/
+dropbox.json
+token*

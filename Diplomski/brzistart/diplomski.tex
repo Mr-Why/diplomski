@@ -1,0 +1,1060 @@
+\documentclass[times, utf8, diplomski]{fer}
+\usepackage{booktabs}
+\usepackage[section]{placeins}
+\usepackage{amsmath}
+\usepackage{subfig}
+
+\usepackage{listings}
+\usepackage{color}
+
+\definecolor{dkgreen}{rgb}{0,0.6,0}
+\definecolor{gray}{rgb}{0.5,0.5,0.5}
+\definecolor{mauve}{rgb}{0.58,0,0.82}
+
+\lstset{frame=tb,
+  language=Python,
+  aboveskip=3mm,
+  belowskip=3mm,
+  showstringspaces=false,
+  columns=flexible,
+  basicstyle={\small\ttfamily},
+  numbers=none,
+  numberstyle=\tiny\color{gray},
+  keywordstyle=\color{blue},
+  commentstyle=\color{dkgreen},
+  stringstyle=\color{mauve},
+  breaklines=true,
+  breakatwhitespace=true,
+  tabsize=2
+}
+
+\setcitestyle{numbers}
+\begin{document}
+
+% TODO: Navedite broj rada.
+\thesisnumber{2571}
+
+% TODO: Navedite naslov rada.
+\title{Raspodijeljeni datotečni sustav zasnovan na Shamirovoj shemi podjele podataka}
+
+% TODO: Navedite svoje ime i prezime.
+\author{Ivan Đerek}
+
+\maketitle
+% Ispis stranice s napomenom o umetanju izvornika rada. Uklonite naredbu \izvornik ako želite izbaciti tu stranicu.
+
+
+% Dodavanje zahvale ili prazne stranice. Ako ne želite dodati zahvalu, naredbu ostavite radi prazne stranice.
+\zahvala{}
+
+\tableofcontents
+
+\chapter{Uvod}
+Razvojem mrežnih tehnologija raste i upotreba spremanja podataka u oblak.
+Glavna prednost takvog pristupa spremanju podataka je pristupačnost, budući da je jednostavno dohvatiti podatke neovisno o tome od kuda im se pristupa.
+Glavni nedostatak su ovisnost o povezanosti na mrežu i izloženost napadima na sigurnost podataka. 
+Ako se svi podaci nalaze na jednom mjestu postoji mogućnost da se izgube,
+kako bi se to spriječilo moguće je spremiti podatke na veći broj poslužitelja
+postižući redundanciju i značajno smanjenje vjerojatnosti da se izgube podaci.
+Problem koji se time stvara je povećani broj mogućnosti napada na te podatke. 
+Ako zlonamjerna stranka uspije pristupiti bilo kojem od poslužitelja na kojemu su spremljeni podaci,
+dobiva pristup svim podacima.
+Jedno rješenje tog problema je koristiti neku od shema tajnog dijeljenja. 
+Ako se podaci podijele na više dijelova, tako da je podskup tih dijelova potreban da se ponovno sastavi originalni podatak,
+nakon čega se te dijelove spremi na različite poslužitelje, 
+moguće je ostvariti redundanciju i sigurnost u isto vrijeme budući da se podaci i dalje mogu izgraditi ako nedostaju neki od dijelova, 
+a pojedinačni dio nije dovoljan za otkriti koji je bio originalni podatak.
+
+U ovom radu razmotrit će se korištenje tajnog dijeljenja te objasniti postupak implementacije raspodijeljenog datotečnog sustava
+uz tajno dijeljenje zasnovano na Shamirovoj shemi podjele podataka.
+
+U prvom poglavlju opisano je udaljeno spremanje podataka, 
+koje su prednosti i koji su potencijalni problemi čuvanja podataka na udaljenom poslužitelju.
+U drugom poglavlju opisana je Shamirova shema tajnog dijeljenja te su prikazane metode
+i matematičke funkcije korištene pri implementaciji te sheme.
+U trećem poglavlju prikazana je metoda određivanja parametara korištenih
+za optimizaciju rada algoritama podjele i oporavka tajne.
+U četvrtom poglavlju opisano je potpuno programsko ostvarenje sustava 
+koji postiže raspodijeljeno spremanje podataka koristeći Shamirovu shemu.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.7\textwidth]{koncept_rada.png}
+    \caption{Rezultat rada je program koji podatke sa klijenta dijeli na više dijelova 
+    te ih šalje na više računalnih oblaka i poslužitelja na način da je potreban samo podskup tih djelova za oporavak originalnih podataka}
+    \label{koncept}
+\end{figure}
+\FloatBarrier
+
+\chapter{Udaljeno spremanje podataka}
+Za trajno spremanje podataka uobičajeno je koristiti trajnu memoriju uređaja na kojemu stvaramo i pristupamo tim podacima,
+ali ako je potrebno omogućiti pristup tim podacima s više uređaja, treba nekako omogućiti uslugu
+kojom će više uređaja komunicirati putem mreže kako bi razmijenili podatke.
+Jedno takvo rješenje je postaviti jedno računalo kao poslužitelj i koristiti 
+FTP (\textit{eng. File Transfer Protocol}) za razmjenu podataka.
+U tom slučaju svi klijenti koji poznaju adresu FTP poslužitelja i imaju potrebnu autorizaciju, mogu pristupati podacima na poslužitelju.
+Za dijeljenje mapa na računalu jednostavnije je koristiti
+Samba poslužitelj koristeći SMB (\textit{eng. Server Message Block}) protokol.
+Jednom kada se na računalo u mreži spoji putem tog protokola, dijeljena mapa može se koristiti kao da je na lokalnom računalu,
+zbog čega je jednostavnije za korištenje od FTP poslužitelja, iako je prijenos putem FTP protokola nešto brži.
+Osim samog prijenosa datoteka, SMB protokol ima dodatne primjene poput dijeljenja printera i komunikacije među procesima
+(IPC \textit{eng. Inter-Process Communication}).
+Ako poslužitelj ne mora obavljati nikakve zadatke osim služiti kao mjesto za spremanje podataka, 
+nije potrebno koristiti računalo s kompleksnim operativnim sustavom, nego je dovoljno je koristiti 
+NAS (\textit{eng. Network-Attached Storage}).
+NAS je umreženo računalo za jednostavnim operativnim sustavom koji je optimiziran za usluge spremanja podataka 
+ostalim uređajima na mreži \citep{nas}.
+Zbog toga takva računala pokreću programe potrebne za autorizaciju i dijeljenje datoteka na mreži 
+i ne koriste se za generalnu upotrebu.
+
+\section{Spremanje podataka u računalni oblak}
+Računalni oblak je koncept koji se zasniva na sljedećim karakteristikama \cite{cloud2016nz}: 
+\begin{description}[font=\quad$\bullet$ \scshape\bfseries]
+    \item[elastičnost] spremanje podataka je pruženo na zahtjev kada korisnik treba resurse i smanjena ako korisnik više ne treba resurse
+    \item[samoposluga] korisnik može sam direktno zatražiti količinu prostora za spremanje podataka
+    \item[sučelje] jednostavna komunikacija s aplikacijama i izvorima podataka
+    \item[naplata bazirana na upotrebi] korisnik plaća za ono što koristi  
+\end{description}
+Glavni razlog zbog čega se koristi računalni oblak je zbog toga što korisnik ne mora posložiti nikakvu infrastrukturu.
+Danas većina ljudi ima pristup brzoj i stabilnoj mreži te barem jedan mobilni računalni uređaj, a ono što mu je potrebno je pristup podacima gdje god se nalazio.
+Osim što je spremanje podataka u računalnom oblaku jednostavno i praktično, pružatelji usluga brinu se za pouzdanost i sigurnost pristupa podacima.
+To s jedne strane znači da predajemo sigurnost u ruke trećoj strani, ali često je bolje nego ne koristiti nikakvo rješenje za siguran pristup podacima.
+Budući da je pristup mreži sve dostupniji te je spremanje podataka na računalni oblak praktično za mnoge stvari u poslovnom okruženju,
+upotreba takvih rješenja raste (Slika \ref{cloud_stat_market}).  
+Među pružateljima usluga Google se pokazao kako drži snažno vodstvo u pristupu njihovim stranicama, ali ima i drugih velikih poslužitelja \cite{cloud_stat_trend} (Slika \ref{cloud_pageview}).
+
+\FloatBarrier
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=1\textwidth]{cloud_stat_market.png}
+    \caption{\cite{cloud_market} predikcija rasta tržišta spremanja podataka u računalnom oblaku 2017-2028 godine}
+    \label{cloud_stat_market}
+\end{figure}
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=1\textwidth]{cloud_pageview.png}
+    \caption{Posjete stranicama proizvoda u 2019-2020}
+    \label{cloud_pageview}
+\end{figure}
+\FloatBarrier
+
+Kao jedna od značajnih karakteristika računalnog oblaka je sučelje u obliku API-a (\textit{eng. Application Programming Interface}).
+Za potrebe izrade programskog rješenja korišteno je sučelje Dropbox-a jer su imali jednostavne alate za rad u Pythonu 
+u obliku Python SDK-a (\textit{eng. Software Development Kit}),
+no svi pružatelji usluge pružaju svoje sučelje za upravljanje računalnim oblakom.
+Tu se uglavnom radi o HTTP (\textit{eng. Hypertext Transfer Protocol }) pozivima 
+uz OAuth (\textit{eng. Open Authorization}) autorizaciju.
+Na primjeru sučelja za spremanje podataka na Box \cite{box_api} možemo vidjeti osnovne pristupne točke 
+koje imaju implementacije spremanja podataka u računalnom oblaku.
+Najbitnije pristupne točke su:
+\begin{itemize}
+    \item autorizacija
+    \item spremanje na računalni oblak
+    \item dohvat datoteke s računalnog oblaka
+    \item dohvat popisa datoteka na računalnom oblaku
+\end{itemize}
+Korisnik zahtjeva autorizaciju koristeći OAuth protokol kako bi potvrdio svoj identitet. 
+Time dobiva pristupni token kojime dalje autorizira pozive.
+Kako bi spremio datoteku šalje POST zahtjev na pristupnu točku koja sadrži autorizaciju u obliku pristupnog tokena i
+datoteku uz sve potrebne meta-podatke.
+Dohvat datoteke se obavlja putem GET poziva u kojemu se specificira lokacija i naziv datoteke koju se dohvaća te autorizacija.
+Dohvat popisa datoteka se obavlja slično kao dohvat datoteke, ali nije potrebno dati naziv datoteke nego samo lokaciju i autorizaciju.
+Osim osnovnih pristupnih točaka pružatelj usluge može ponuditi dodatne mogućnosti poput dohvaćanja poveznice na datoteku, upravljanja verzioniranjem datoteka i brisanja datoteka s poslužitelja.
+
+Kako bi se olakšala integracija sučelja u razvijanju aplikacija većina pružatelja usluge nudi i setove alata za razvoj (\textit{SDK}).
+Na primjeru Google Drive alata \cite{google_sdk} za Python programski jezik može se vidjeti uobičajeni pristup.
+Na stranicama namijenjenim kao pomoć za razvoj aplikacija ponuđen je jednostavan uzorak programskog koda koji koristi razvojne
+alate koje nudi Google. 
+Tako na primjer za ispisati popis datoteka dovoljno je pratiti primjer.
+\begin{lstlisting}
+from __future__ import print_function
+import os.path
+from googleapiclient.discovery import build
+from google_auth_oauthlib.flow import InstalledAppFlow
+from google.auth.transport.requests import Request
+from google.oauth2.credentials import Credentials
+SCOPES = ['https://www.googleapis.com/auth/drive.metadata.readonly']
+flow = InstalledAppFlow.from_client_secrets_file(
+                'credentials.json', SCOPES)
+            creds = flow.run_local_server(port=0)
+service = build('drive', 'v3', credentials=creds)
+results = service.files().list(
+    pageSize=10, fields="nextPageToken, files(id, name)").execute()
+items = results.get('files', [])
+
+if not items:
+    print('No files found.')
+else:
+    print('Files:')
+    for item in items:
+        print(u'{0} ({1})'.format(item['name'], item['id']))  
+\end{lstlisting}
+
+\section{Raspodijeljeno spremanje podataka}
+Kod spremanja podataka na poslužitelju kojeg korisnik sam održava ili čuvanja podataka na lokalnoj memoriji uvijek postoji 
+mogućnost da zakaže medij za spremanje podataka i podaci se izgube.
+Iako kod čuvanje podataka na računalnom oblaku odgovornost prebacujemo na pružatelja usluge
+oni ne pružaju potpuno pouzdano spremanje podataka.
+Neki od mogućih razloga za nepouzdanu uslugu kod bilo kakvog poslužitelja, uključujući spremanje u računalni oblak su \cite{multi_cloud_transfer}:
+\begin{itemize}
+    \item privremena nedostupnost zbog poteškoća s opremom
+    \item privremena nedostupnost zbog povećanog opterećenja poslužitelja zahtjevima
+    \item privremena nedostupnost zbog isteka ugovora s pružateljem usluge
+    \item trajna nedostupnost zbog ukidanja usluge
+\end{itemize}
+Kako bi se osigurala stabilnost i smanjila vjerojatnost nedostupnosti podataka u kritičnom trenutku potrebno je uvesti redundanciju.
+Redundancija se može postići na nekoliko načina, ali u svakom slučaju bit će potrebno podatke spremiti na 
+više lokacija.
+Jedna opcija koja se često koristi je spremiti podatke na poslužitelju u lokalnoj mreži kako bi se osigurao lakši pristup
+podacima među više ljudi, a spremanje sigurnosne kopije u računalni oblak.
+Tako je postignuta redundancija u slučaju da se nešto dogodi s jednom od usluga.
+Budući da je jedna od lokacija spremanja podataka u tom slučaju na lokalnoj mreži to ne pomaže u situacijama gdje treba 
+pristupiti podacima s udaljene lokacije jer se tada opet oslanja samo na one podatke u računalnom oblaku.
+Zbog toga je potrebno omogućiti udaljeni pristup podacima sa svog poslužitelja te potencijalno koristiti usluge više računalnih
+oblaka za spremanje podataka.
+Problem s tom implementacijom je što je u tom slučaju puno teže zadržati sigurnost podataka.
+Kako bi se osigurala sigurnost i redundancija potrebno je spremati podatke na više lokacija
+i enkriptirati te podatke \cite{multi_cloud_transfer}.
+Jedna takva implementacija bila bi korištenje sustava tajnog dijeljenja.
+Kod takvog pristupa tajna se dijeli na više dijelova, tako da je tajnu moguće rekonstruirati samo 
+kada je dostupan određeni minimalan broj dijelova za rekonstrukciju.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.7\textwidth]{data_replication.png}
+    \caption{\cite{multi_cloud_transfer} Spremanje podataka na više lokacija u tradicionalnom okruženju spremanja podataka na računalni oblak}
+    \label{data_replication_graph}
+\end{figure}
+\FloatBarrier
+
+Prednosti tajnog dijeljenja su osigurana sigurnost dok je istovremeno po dizajnu ugrađena i redundancija podataka.
+Redundancija proizlazi iz toga što nije potrebno imati dostupnim sve dijelove kako bi se rekonstruirala tajna, a sigurnost iz toga
+što nije moguće rekonstruirati tajnu bez minimalnog broja dijelova.
+Nadalje u slučajevima kada postoji veći broj dijelova moguće je prepoznati postoji li narušena sigurnost i u nekim slučajevima prepoznati
+na kojem od poslužitelja se nalaze podaci na kojima je narušena sigurnost.
+Generalno pri radu s računalnim oblakom bitno je osigurati sljedeće karakteristike \cite{secure_multi_cloud}:
+\begin{itemize}
+    \item Mrežna sigurnost pri komunikaciji s uslugama
+    \item Enkripcija podataka
+    \item Kontrola pristupa
+\end{itemize}
+Budući da korištenjem više usluga računalnog oblaka u tradicionalnom pristupu gdje se na svaki oblak sprema kopija podatka,
+svu sigurnost svodimo na onu onog pružatelja usluge s najslabijom sigurnošću, tajnim dijeljenjem se možemo osigurati na većoj razini.
+Sigurnost pri komunikaciji je manje bitna ako su podaci već pri komunikaciji enkriptirani, a tajno dijeljenje se brine za samu enkripciju.
+Kontrolu pristupa tada možemo delegirati na implementaciju samih pružatelja usluge uz garanciju da tajnim podacima neće moći pristupiti treća strana osim ako ima pristup dovoljnom broju dijelova.
+
+\chapter{Shamirova shema tajnog dijeljenja}
+Shamirovo tajno dijeljenje algoritam je kojeg je osmislio Adi Shamir. 
+Ideja algoritma je podijeliti tajnu u više dijelova, nakon čega je, da bi se rekonstruirala, potreban minimalni broj dijelova kojeg je moguće definirati \cite{shamir_share}.
+Shamirov algoritam koristi činjenicu da je dovoljno k točaka kako bi se jednoznačno odredio polinom stupnja k - 1, na primjer dovoljno je 2 točke kako bi se jednoznačno odredio pravac, 3 točke kako bi se jednoznačno odredila parabola i isto vrijedi za polinome viših stupnjeva.
+Ako imamo manje od potrebnog broja točaka moguće je beskonačno različitih polinoma istog stupnja koji odgovaraju tim točkama (\ref{fig:polinom1}).
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.7\textwidth]{polinom1.png}
+    \caption{Dvije točke su nedovoljne za jednoznačno određivanje polinoma drugog stupnja}
+    \label{fig:polinom1}
+\end{figure}
+\pagebreak
+\section{Osnovna ideja}
+Tajno dijeljenje sastoji se od dva dijela, podjelu originalnog podatka na dijelove i nakon toga rekonstrukcija originalnog podataka iz tih dijelova.
+Prilikom podjele na dijelove prvo je potrebno odabrati polinom. Na primjeru polinoma 4-tog stupnja:
+\[a_4x^4+a_3x^3+a_2x^2+a_1x^1+x_0 = y\]
+u \(x_0\) spremamo tajnu koju želimo podijeliti, konstante \(a_i\) odabiremo slučajno i zatim generiramo najmanje 5 parova \((x,y)\) koji su rješenja jednadžbe poligona. 
+Te parove \((x,y)\) spremamo kao dijelove od kojih možemo dobiti originalnu tajnu.
+Kako bi od tih dijelova sastavili originalnu tajnu koristimo Lagrangeovu interpolacijsku formulu.
+
+Budući da je originalni podatak sačuvan u slobodnom članu, Lagrangeovu formulu možemo značajno pojednostaviti postavljanjem vrijednosti \(x\) u \(0\)
+Problem koji se ukazuje je da ako radimo s beskonačnim poljima napadač sa svakom točkom značajno smanjuje mogućnost odgovarajućih rješenja.
+Taj problem jednostavno je riješiti upotrebom aritmetike konačnih polja.
+
+\subsection{Lagrangeovi polinomi}
+Lagrangeovi polinomi koriste se za polinomnu interpolaciju.
+Formula je prvi put objavljena od strane Waringa 1779. godine, 
+nakon čega ju je ponovno otkrio Euler 1783. godine,
+nakon čega je objavljena od strane Lagrangea 1795. u časopisu "Jeffreys and Jeffreys" 1988. godine \cite{lagrange_wolfram}.
+
+Za set točaka \[(x_{0},y_{0}),\ldots ,(x_{j},y_{j}),\ldots ,(x_{k},y_{k})\] gdje ne postoje dva \(x_j\) s istim vrijednostima
+Lagrangeov polinom je linearna kombinacija
+\[L(x):=\sum _{j=0}^{k}y_{j}\ell _{j}(x)\]
+Lagrangeovih baznih polinoma
+
+\[\ell _{j}(x):=\prod_{\substack{0\leq m\leq k\\ m\neq j}}\frac{x - x_m}{x_j - x_m}\]
+pod uvjetom \(0\leq j\leq k\) (\ref{fig:lagrange1}).
+
+Budući da je cilj naći vrijednost slobodnog člana, 
+računanje cijelog polinoma je računalno zahtjevno budući da se
+računaju i ostali koeficijenti. 
+Kako bi se našao slobodan član dovoljno je naći \(L(0)\) čime se račuanje baznih polinoma može pojednostavniti:
+\[\ell _{j}(x):=\prod_{\substack{0\leq m\leq k\\ m\neq j}}\frac{x_m}{x_m - x_j}\]
+te formula za određivanje slobodnog člana postaje:
+\[L(x):=\sum _{j=0}^{k}y_{j}\prod_{\substack{0\leq m\leq k\\ m\neq j}}\frac{x_m}{x_m - x_j}\]
+
+\begin{figure}[!hb]
+    \centering
+    \includegraphics[width=0.7\textwidth]{Lagrange.png}
+    \caption{Interpolacijski polinom kao suma bazičnih polinoma}
+    \label{fig:lagrange1}
+\end{figure}
+\FloatBarrier
+
+
+\subsection{Aritmetika konačnih polja}
+Aritmetika konačnih polja je aritmetika nad poljem koje sadrži ograničeni broj članova.
+Broj elemenata u konačnom polju je nužno \(p^n\) gdje su \(p\) prosti broj a \(n\) prirodni broj.
+Prosti broj \(p\) naziva se karakteristikom konačnog polja, a prirodni broj \(n\) je dimenzija polja.
+Za potrebe Shamirove sheme dovoljno je razmatrati konačna polja prve dimenzije.
+Budući da polje ima ograničeni broj članova mijenjaju se sve aritmetičke operacije.
+Zbrajanje, oduzimanje i množenje obavlja se običnom aritmetičkom operacijom modulo \(p\).
+Kako bi se izvršilo dijeljenje u konačnom polju \(\frac{a}{b} \pmod{p}\) potrebno je naći inverz djelitelja \(b^{-1} \pmod{p}\)
+takav da je \(b*b^{-1} \pmod{p}=1\) te izračunati \(a*b^{-1} \pmod{p}\).
+Kako bi odredili \(b^{-1} \pmod{p}\) koristi se prošireni Euklidski algoritam \cite{multiplicative_inverse}.
+Euklidski algoritam određuje najvećeg zajedničkog djelitelja dva broja te koeficijente Bezoutovog identiteta: 
+brojeve \(x\) i \(y\) takve da \cite{extended_euclid} 
+\[ax+by=nzd(a,b).\]
+Budući da znamo da je \(nzd(a,b) = 1 \) budući da je \(a = b^{-1} \), možemo zapisati:
+\[ax-1=(-y)m\]
+odnosno
+\[b^{-1}x\equiv1 \pmod{p}\]
+
+\section{Ponovno korištenje koeficijenata polinoma}
+Budući da je tajna u Shamirovoj shemi prikazana prirodnim brojem nije praktično velike datoteke pretvarati u jedan veliki prirodni broj zbog ograničenja zapisa i mogućnosti računanja s tako velikim brojevima.
+Zbog toga se Shamirova shema uglavnom koristi kako bi se podijelio ključ za neku daljnju enkripciju ili se originalni podatak podijeli u blokove koje je onda potrebno podijeliti Shamirovom shemom.
+Treće rješenje bilo bi koristiti činjenicu da ako su poznati svi ostali koeficijenti polinoma i barem jedna točka, izračun 
+slobodnog člana je trivijalan. Koristeći ponovno primjer polinoma 4-tog stupnja:
+\[x_0 = y - (a_4x^4+a_3x^3+a_2x^2+a_1x^1)\]
+
+Kako bi se odredili svi koeficijenti polinoma iz točaka koristimo Lagrangeove polinome, ali budući da nas ovoga puta zanimaju svi članovi potrebno je izračunati
+koeficijente Lagrangeovih baznih polinoma:
+\[\ell_{j}(x)=\prod _{\begin{smallmatrix}m=0\\m\neq j\end{smallmatrix}}^{k}{\frac {x - x_{m}}{x_{j}-x_{m}}}\]
+Gdje se za određivanje polinoma u brojniku te jednadžbe koristi Vietova formula za određivanje koeficijenata polinoma iz korijena funkcije\cite{vieta}.
+
+\[\sum _{1\leq i_{1}<i_{2}<\cdots <i_{k}\leq n}\left(\prod _{j=1}^{k}r_{i_{j}}\right)=(-1)^{k}{\frac {a_{n-k}}{a_{n}}}\]
+Nakon što su poznati svi bazni polinomi jednostavno je odrediti Lagrangeov polinom koji je upravo polinom kojega tražimo.
+Ova operacija je kompliciranija od određivanja samo slobodnog člana, ali ako je datoteka podijeljena u veći broj blokova, 
+poznavanje svih koeficijenata polinoma uvelike će ubrzati izračun svih ostalih blokova datoteke.
+
+\section{Ostale metode zasnovane na podjeli tajne}
+Shamirova shema nije jedina metoda koja dijeli tajnu na dijelove.
+Ako nam nije bitna redundancija, trivijalan način podjele tajni bio bi podijeliti svim sudionicima, osim jednom, nasumični broj jednake
+duljine bitova kao tajna te posljednjem dati rezultat \(XOR\) operacije tajne i svih tih nasumičnih brojeva \cite{secret_sharing}. 
+Oporavak tajne izvodi se \(XOR\) operacijom nad svim dijelovima.
+Ako je bitno da je tajnu moguće oporaviti iz određenog podskupa dijelova postupci su nešto kompliciraniji.
+Neke metode koje se redovito koriste uz Shamirovu shemu su:
+\begin{itemize}
+    \item Mignotteova shema
+    \item Asmuth-Bloomova shema
+    \item Blakelyeva shema
+\end{itemize}
+Za Mignotteovu i Asmuth-Bloomovu shemu koristi se kineski teorem o ostacima, dok se za Blakyevu shemu koriste
+svojstva točke u više-dimenzionalnim prostorima.
+
+\subsection{Podjela tajne koristeći kineski teorem o ostacima}
+Kineski teorem o ostacima govori o rješenju sustava linearnih kongruencija.
+Ako vrijedi \( k\geq 2,m_{1},\ldots,m_{k}\geq 2\) i \(b_{1},\ldots,b_{k}\in\mathbb{Z}\)
+Sustav kongruencija:
+\begin{equation}
+    \begin{cases}
+        x \equiv b_{1} \mod{m_{1}}\\
+        \quad\vdots\\
+        x \equiv b_{k} \mod{m_{k}}
+    \end{cases}
+\end{equation}
+ima rješenje u \(\mathbb{Z}\) ako i samo ako \(b_{i} \equiv b_{j} \mod{(nzd(m_{i}, m_{j}))}\) za sve \(1\leq i, j \leq k\).
+
+Ovaj teorem pruža metodu za jedinstveno određivanje broja \(S\mod{m_{1}, m_{2},\ldots,m_{k}}\)
+gdje su \(m_{1}, m_{2},\ldots,m_{k}\) relativno prosti brojevi te vrijedi \(S <\prod_{i=1}^{k}{m_{i}}\).
+Ideja je konstruirati shemu koja će odrediti tajnu \(S\) uz bilo kojih k dijelova koji su u ovom slučaju ostaci od \(S\mod{m_{1}, m_{2},\ldots,m_{k}}\).
+Kako bi osigurali redundanciju uz podjelu tajni biramo relativne proste brojeve \(m_{1}< m_{2}<\ldots<m_{k}\) uz ograničenje:
+\[prod_{i=n-k+2}^{k}{m_{i}}<S<prod_{i=1}^{k}{m_{i}}\]
+Na taj način dovoljno je k dijelova kako bi se oporavila tajna \(S\).
+Razlika između Mignotteove i Asmuth-Bloomove sheme je što je kod Mignotteove sheme iz podskupa dijelova koji nije dovoljno velik za oporavak tajne i dalje moguće 
+izvući informacije, dok Asmuth-Bloomova shema nema taj problem.
+
+\subsection{Blakelyeva shema}
+U dvije dimenzije dva pravca koja nisu paralelna sijeku se točno u jednoj točki.
+Isto vrijedi za tri ravnine u prostoru. 
+Generalno vrijedi za bilo kojih \(n\)
+\((n-1)\)-dimenzionalnih hiperravnina koje nisu paralelne da se sijeku u točno jednoj točki.
+Ideja ove sheme je kodirati tajnu kao n-dimenzionalnu koordinatu, te su dijelovi bilo koje \((n-1)\)-dimenzionalnih hiperravnina
+koje prolaze kroz tu točku. Glavna mana ove sheme je što je iz podskupa dijelova koji nije dovoljno velik za oporavak tajne i dalje moguće
+odrediti prostor unutar kojega se nalaze koordinate koje predstavljaju tajnu i time značajno smanjiti područje pretraživanja.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=1\textwidth]{blakley.png}
+    \caption{Shema u tri dimenzije, svaka ravnina predstavlja dio te točka u kojoj se sijeku predstavlja tajnu \cite{secret_sharing}}
+    \label{blakley}
+\end{figure}
+
+
+
+\chapter{Određivanje parametara}
+Budući da Shamirova shema raspodjele tajni kao ulaz očekuje broj, potrebno je podatke čitati na taj način. 
+Zbog toga možemo koristiti jednake koeficijente polinoma za sve blokove iste datoteke. To će naravno smanjiti sigurnost raspodjele, jer je iz  jednog bloka moguće odgonetnuti kako iz svih ostalih dohvatiti tajnu.
+Time smo odredili nekoliko parametara koji utječu na efikasnost algoritma:
+\begin{itemize}
+    \item veličina konačnog polja
+    \item veličina bloka
+    \item veličina datoteke
+    \item koristimo li iste koeficijente za sve blokove
+    \item stupanj polinoma
+\end{itemize}
+Veličinu konačnog polja određuje prosti broj kojime je to konačno polje definirano.
+Radi jednostavnog određivanja prostih brojeva korišteni su Mersenneovi prosti brojevi \cite{mersenne_prime} budući da su prikladni za rad s binarnim datotekama.
+Mersenneovi brojevi definirani su kao \(M_{n}=2^n -1\).
+Budući da ne želimo koristiti prevelike brojeve, veličina bloka i veličina konačnog polja su usko povezane.
+Veličina bloka se određuje u byte-ima budući da je tako jednostavnije spremati datoteke i slati ih na poslužitelje.
+Zbog toga veličinu bloka određuje najveći broj bitova djeljivih s 8 koji je manji od prostog broja koji određuje veličinu konačnog polja.
+Kako bi utjecaj parametara na brzinu izvođenja algoritma bio testiran implementiran je Shamirov algoritam te testiran nad raznim parametrima.
+Implementacija samog algoritma će se obraditi u poglavlju Programsko ostvarenje. 
+Mjerenje vremena izvedeno je u petlji koja iterira kroz više vrijednosti svakog od parametara koji se mijenja. 
+Program je izveden dva puta, jednom za verziju u kojoj svaki blok ima nasumične vrijednosti koeficijenata polinoma, a drugi di se ponavljaju za istu datoteku.
+\pagebreak
+\begin{lstlisting}
+for filename in files:
+    for minimum in minimum_shares:
+        for j in range(len(Mersenne_pow)):
+            block = max_byte[j]
+            prime = 2 ** Mersenne_pow[j] - 1
+
+            f = open(filename, 'rb')
+\end{lstlisting}
+Parametri su spremljeni u listama. U listi "files" su spremljena imena datoteka od kojih je svaka veća od prethodne i popunjena nasumičnim podacima.
+U listi "minimum\_shares" su spremljene vrijednosti za broj minimalnog broja dijelova za odrediti tajnu iz njih, odnosno broj za jedan veći od stupnja polinoma.
+U listi "Mersenne\_pow" nalaze se brojevi koje označavaju potencije koje se koriste za dobivanja Mersenneovih prostih brojeva potrebnih za testiranje, i konačno
+u listi "max\_byte" se nalaze veličine blokova podataka za testiranje. 
+Rezultati su spremljeni u Python rječnik (\textit{eng. dictionary}) strukturu u kojoj je ključ skup parametara koji se mijenjaju, 
+a vrijednost se sastoji od sume vremena provedenog za taj test i broja koliko puta je proveden test za taj ključ.
+Kako bi učitavao prethodne rezultate te spremao rezultate nakon testa korištena je pomoćna klasa "ResultData".
+Ta klasa se sastoji od nekoliko metoda koje pomažu pri testiranju i pregledu rezultata.
+\begin{description}[font=\quad$\bullet$ \bfseries]
+    \item[\_\_init\_\_] inicijalizacija objekta tipa ResultData, prima opcionalni parametar "filename" da učita inicijalne podatke iz datoteke 
+    \item[input\_data] unos podataka, prima vrijednosti parametara i vrijeme potrebno za izvršavanje 
+    \item[save\_data] sprema sve trenutne podatke u binarnu datoteku
+    \item[load\_data] dopunjuje mapu podacima iz binarne datoteke
+    \item[determine\_optimal\_for\_param] prima parametre za koje će se zaključati pretraživanje i određuje za koje ostale parametre dobivamo najbolje prosječno vrijeme
+    \item[add] statična metoda koja kombinira vrijednosti iz dvije ResultData klase u jednu 
+\end{description}
+Za svako pokretanje testiranja stvoreno je nekoliko objekata klase ResultData za mjerenje vremena potrebnog za:
+\begin{itemize}
+    \item dijeljenje tajne na dijelove
+    \item sastavljanje tajne iz dijelova
+    \item slanje podataka na udaljene poslužitelje
+    \item dohvaćanje podataka s udaljenih poslužitelja
+\end{itemize}
+Za slanje i primanje podataka ulogu poslužitelja oponašala su računala na lokalnoj mreži gdje su se podaci čuvali njihovoj u radnoj memoriji za vrijeme testiranja.
+Za komunikaciju s udaljenim računalom koristi se "SocketHelper" klasa koja sadrži metode za otvaranje veze na poslužitelju, povezivanje sa strane klijenta i metode potrebne za komunikaciju.
+\begin{description}[font=\quad$\bullet$ \bfseries]
+    \item[\_\_init\_\_] inicijalizacija objekta tipa SocketHelper
+    \item[start] pokretanje veze na poslužitelju
+    \item[connect] povezivanje sa poslužiteljem na klijentu
+    \item[send\_bytes] prima podatke koji se šalju u parametru i šalje ih na povezani priključak
+    \item[receive\_bytes] čeka i prihvaća podatke s povezanog priključka
+    \item[send\_string] šalje poruku koji se šalju u parametru i šalje je na povezani priključak
+    \item[receive\_string] čeka i prihvaća poruku s povezanog priključka
+    \item[send\_int] prima prirodni broj koji se šalju u parametru i šalje ga na povezani priključak
+    \item[receive\_int] čeka i prihvaća prirodni broj s povezanog priključka
+    \item[close] šalje zahtjev za zatvaranje veze i prekida komunikaciju
+\end{description}
+Protokol slanja datoteke je sljedeći:
+\begin{itemize}
+    \item slanje poruke na poslužitelj u kojoj se najavljuje slanje datoteke, ime datoteke i veličina originalne tajne datoteke
+    \item prihvat potvrde od poslužitelja da je primio poruku
+    \item slanje podataka
+    \item prihvat poruke od poslužitelja da je primio podatke
+\end{itemize}
+Kod primanja datoteke protokol je vrlo sličan:
+
+\begin{itemize}
+    \item slanje poruke na poslužitelj u kojoj se traži prihvat datoteke i ime datoteke koja se traži
+    \item prihvat potvrde od poslužitelja da je primio poruku
+    \item prihvat podataka
+    \item slanje poruke na poslužitelj da su podaci primljeni
+\end{itemize}
+\pagebreak
+
+
+Rezultati testiranja mogu se vidjeti u grafovima.
+Iz grafa na slici \ref{fig:block_gen} može se vidjeti kako za sve veličine datoteke povećanje veličine bloka 
+ubrzava rad algoritma ali ta poboljšanja se smanjuju dok veličina bloka ne dostigne veličinu datoteke.
+Također se vidi da za sve osim najmanje datoteke ponovno korištenje koeficijenata pomaka pokazuje bolja vremena 
+nego kada svaki blok ima nasumičan polinom.
+Kod oporavka tajne (Slika \ref{fig:block_rec}) može se vidjeti slično ponašanje kada koristimo nasumična koeficijente za svaki blok,
+ali zanimljivo ponašanje kod korištenja konstantnih koeficijenata za istu datoteku.
+Povećanjem veličine bloka vrijeme potrebno za oporavak naglo pada do neke točke i zatim jednako naglo raste, 
+odnosno možemo vidjeti kvadratnu ovisnost između vremena oporavka tajne i veličine bloka. 
+To nam govori da u tom slučaju postoji optimalna veličina bloka za određenu veličinu datoteke.
+Na slici \ref{fig:block_gen_rec} možemo vidjeti sumu prethodna dva grafa kako bi vidjeli kako je utjecaj korištenja istih 
+koeficijenata u oporavku tajne značajan na cijelu operaciju.
+Na slikama \ref{fig:poly_gen} i \ref{fig:poly_rec} vidi se kako povećanje stupnja polinoma utječe na brzinu izvođenja algoritma.
+Očekivano većim stupnjem polinoma rasti će vrijem potrebno za generiranje dijelova i oporavak tajne.
+Naravno većim stupnjem polinoma smanjujemo redundanciju i povećavamo sigurnost sustava, 
+i to su faktori koji su bitniji kod odabira stupnja polinoma,
+ali dobro je uzeti u obzir i povećanje kompleksnosti algoritma u tom slučaju.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=1.4\textwidth, angle = 90]{block_generate.png}
+    \caption{Brzina generiranja dijelova iz tajne u ovisnosti o veličini datoteke, veličini bloka i upotrebi različitih koeficijenata za blokove}
+    \label{fig:block_gen}
+\end{figure}
+\FloatBarrier
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=1.4\textwidth, angle = 90]{block_reconstruct.png}
+    \caption{Brzina oporavka tajne iz dijelova u ovisnosti o veličini datoteke, veličini bloka i upotrebi različitih koeficijenata za blokove}
+    \label{fig:block_rec}
+\end{figure}
+\FloatBarrier
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=1.4\textwidth, angle = 90]{block_gen_rec.png}
+    \caption{Suma grafa \ref{fig:block_gen} i \ref{fig:block_rec}}
+    \label{fig:block_gen_rec}
+\end{figure}
+\FloatBarrier
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=1.4\textwidth, angle = 90]{poly_generate.png}
+    \caption{Brzina generiranja dijelova iz tajne u ovisnosti o stupnju polinoma, veličini datoteke, i upotrebi različitih koeficijenata za blokove}
+    \label{fig:poly_gen}
+\end{figure}
+\FloatBarrier
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=1.4\textwidth, angle = 90]{poly_reconstruct.png}
+    \caption{Brzina oporavka tajne iz dijelova u ovisnosti o stupnju polinoma, veličini datoteke i upotrebi različitih koeficijenata za blokove}
+    \label{fig:poly_rec}
+\end{figure}
+\FloatBarrier
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=1.4\textwidth, angle = 90]{poly_gen_rec.png}
+    \caption{Suma grafa \ref{fig:poly_gen} i \ref{fig:poly_rec}}
+    \label{fig:poly_gen_rec}
+\end{figure}
+\FloatBarrier
+Kao zaključak prethodnih rezultata pokazalo se da bi optimalno bilo koristiti iste koeficijente polinoma za sve blokove datoteke, 
+ali potrebno je nekako odrediti optimalnu veličinu bloka za danu datoteku.
+Kako bi se to odredilo provedeno je dodatno testiranje nad veličinama datoteke uz više veličina datoteke 
+i raznim veličinama prostog broja koji određuje veličinu konačnog polja i time veličinu bloka.
+Testiranje je provedeno nad nasumičnim datotekama veličine između 1kB i 1GB.
+Za svaku datoteku određen je prosti broj koji za kojeg odgovarajuća veličina bloka i konačnog polja daju najbolje vrijeme oporavka tajne.
+Rezultati tog testiranja mogu se vidjeti na slici \ref{fig:scatter}.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=1\textwidth, angle = 0]{scatter.png}
+    \caption{Optimalne veličine prostog broja za veličine datoteke u byte-ima}
+    \label{fig:scatter}
+\end{figure}
+Rezultati tvore stepeničastu strukturu budući da se koristi ograničeni broj prostih brojeva.
+Kako bi se rezultati ovog testiranja mogli koristiti za odabir prostog broja, i time veličine bloka
+za proizvoljnu veličinu datoteke, potrebno je pronaći funkciju koja opisuje ovisnost veličine datoteke i prostog broja.
+Budući da skokovi u optimalnom odabiru postaju veći nakon veličine datoteke od 1MB odlučeno je podijeliti skup na dva podskupa
+i odrediti koeficijente polinoma desetog stupnja koji dobro opisuje rezultate.
+Rezultantna funkcija može se vidjeti na slici \ref{fig:function}.
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=1\textwidth, angle = 0]{function.png}
+    \caption{Funkcija koja opisuje ovisnost veličine bloka o veličine datoteke}
+    \label{fig:function}
+\end{figure}
+
+\chapter{Programsko ostvarenje}
+Programski kod pisan je u Python programskom jeziku.
+Aplikacija se sastoji od nekoliko dijelova:
+\begin{itemize}
+    \item algoritmi potrebni za rastavljanje tajne na dijelove i oporavak tajne iz dijelova
+    \item upravljanje klijentima za komunikaciju s poslužiteljima za spremanje dijelova tajne
+    \item praćenje promjena u promatranoj mapi
+    \item grafičko sučelje
+\end{itemize}
+U početnoj mapi projekta nalaze se datoteke "main" u kojoj se pokreče program i podiže grafičko sučelje 
+i "Shamir" u kojemu se nalaze algoritmi potrebni za implementaciju Shamirovog tajnog dijeljenja.
+Osim toga dalje se grana u mape "Data" u kojoj se nalazi datoteka u kojoj se čuva popis klijenata 
+te "Storage" u kojem su opisane klase za klijente i pomoćni kodovi.
+\section{Ostvarenje Shamirovog tajnog dijeljenja}
+U datoteci "Shamir.py" nalaze se metode potrebne za stvaranje dijelova iz tajne i rekonstrukciju tajne iz dijelova.
+unutar datoteke nalazi s klasa "Shamir" koja se u potpunosti sastoji od statičnih metoda i metoda klase.
+I statične metode i metode klase mogu se pozivati bez da se stvori novi objekt, razlika među njima je da metode klase mogu pozivati 
+ostale metode unutar iste klase.
+Unutar klase nalaze se dvije javne metode:
+\begin{description}[font=\quad$\bullet$ \bfseries]
+    \item[make\_shares] prima byte-ove datoteke koju je potrebno podijeliti na dijelove i vraća dijelove u mapi(ključ: identifikacijski broj poslužitelja, vrijednost: byte-ovi dijela)
+    \item[recover\_secret] prima mapu s dijelovima te vraća rekonstruiranu tajnu
+\end{description}
+Obje metode također moraju primiti i određene metapodatke:
+\begin{description}[font=\quad$\bullet$ \bfseries]
+    \item[minimum\_to\_unlock] minimalan broj dijelova potreban za rekonstruirati tajnu 
+    
+    (odnosno stupanj polinoma \(+1\))
+    \item[reuse\_polynomial] boolean vrijednost koja opisuje da li svi blokovi koriste iste koeficijente polinoma
+\end{description}
+
+\subsection{Stvaranje dijelova}
+Prilikom stvaranja dijelova iz tajne najprije je potrebno odrediti veličinu bloka i prosti broj koji određuje konačno polje.
+Za to je zaslužna metoda koja na temelju empirijski određene funkcije određuje aproksimaciju veličinu bloka te određuje 
+koji je za to onda najprikladniji prosti broj te odgovarajuća veličina bloka.
+\begin{lstlisting}
+block_size, mersenne_pow = cls._find_best_blocksize_and_prime(len(secret))
+prime = 2 ** mersenne_pow - 1
+\end{lstlisting}
+
+Nakon toga određuje se SHA256 hash tajne.
+To se radi kako bi pri sastavljanju tajne bilo jednostavnije odrediti da li je došlo do korupcije podataka.
+Naime umjesto da se za svaki blok zasebno provjerava postoji li korupcija među podacima dovoljno je provjeriti da li je došlo do 
+korupcije nad blokom u kojem je spremljen hash, te usporediti to s hash-om dobivene rekonstruirane tajne.
+Taj hash se također podijeli i postavlja kao prvi blok u dijelovima.
+\begin{lstlisting}
+secret_hash = sha256(secret).digest()
+hash_int = int.from_bytes(secret_hash, byteorder="little")
+hash_shares = cls._make_shares_from_block(hash_int, minimum_to_unlock, shares_id, prime, poly)
+for key in hash_shares.keys():
+    file_shares[key]+=hash_shares[key].to_bytes(block_size+1, 'little')
+\end{lstlisting}
+Zatim je proći kroz tajnu po blokovima i na jednak način stvoriti dijelove te ih vratiti pozivatelju metode.
+
+Metoda \_make\_shares\_from\_block privatna je metoda koja za određeni prirodni broj i meta-podatke vraća dijelove uz odgovarajuće identifikacijske brojeve.
+\begin{lstlisting}
+def _make_shares_from_block(cls, secret, minimum, shares_id, prime, poly = None):
+    """
+    Generates a random shamir pool, returns the share
+    points.
+    """
+    if minimum > len(shares_id):
+        raise ValueError("Pool secret would be irrecoverable.")
+    if poly == None:
+        poly = cls._create_random_polynome(minimum -1, prime)
+    poly[0] = secret
+    points = {key: cls._eval_at(poly, key, prime) for key in shares_id}
+    return points
+\end{lstlisting}
+Način na koji to postiže je da za dani polinom unutar konačnog polja, 
+kojemu je slobodna vrijednost jednaka tajni,
+jednostavno odredi vrijednosti funkcije za svaki identifikacijski broj.
+
+\subsection{Oporavak tajne}
+Oporavak tajne nešto je kompliciraniji postupak, ali kreće na jednak način kao stvaranje dijelova:
+određivanje veličine bloka i prostog broja iz originalne veličine datoteke.
+
+Nakon toga potrebno je pripremiti sve dijelove za oporavak tajne.
+Priprema se svodi od razdvajanja podataka u blokove i pretvaranja blokova u prirodne brojeve.
+Ta operacija se radi optimizacije izvodi u zasebnoj dretvi za svaki dio tajne.
+\begin{lstlisting}
+int_files = {}
+    threads = []
+    que = Queue()
+    for key in file_shares.keys():
+        x = threading.Thread(target=lambda q, byte_array, blocksize, key:q.put(__get_int_array_from_bytes(byte_array, blocksize, key)), args=(que, file_shares[key], block_size, key, ))
+        x.start()
+        threads.append(x)
+    for t in threads:
+        t.join()
+        key, int_array = que.get()
+        int_files[key] = int_array
+\end{lstlisting}
+
+U postupku oporavka tajne bitno je voditi računa o tome da jedan od dijelova nije korumpiran.
+Prva provjera se sastoji od toga da svi dijelovi moraju biti jednake duljine, ako jedan odskače onda taj dio možemo
+ignorirati i dodati u popis dijelova na koje sumnjamo da su korumpirani.
+
+Zatim slijedi postupak oporavka tajne blok po blok:
+\begin{lstlisting}
+recovered = bytearray()
+    remaining= original_size
+    for i in range(int_file_length):
+        shares =[(key, int_files[key][i]) for key in int_files.keys()]
+        if i == 0:
+            secret_hash_int, _corruption, _bad_key = cls._recover_secret_from_block_and_check(shares, prime, minimum_to_unlock)
+            corruption = corruption or _corruption
+\end{lstlisting}
+
+U prvom bloku mora se nalaziti hash originalne tajne, zbog toga je dovoljno raditi provjeru da li je neki dio korumpiran
+nad tim blokom. 
+Provjera se izvršava tako da se uzmu svi podskupovi dijelova koji sadrže minimalna broj članova za oporavak tajne 
+i uspoređuju rezultati.
+Ako su svi rezultati jednaki onda nema korupcije.
+U suprotnom pokušava se otkriti koji dio stvara probleme.
+\begin{lstlisting}
+    def _recover_secret_from_block_and_check(cls, shares, prime, minimum):
+        recovered_block = cls._recover_secret_from_block(shares, prime, minimum)
+        shares_num = len(shares)
+        if shares_num == minimum:
+            return recovered_block, False, None
+
+        combo_results =  {}
+        for combination in combinations(shares, minimum):
+            part_recovered = cls._recover_secret_from_block(combination, prime, minimum)r
+            comb_keys = set([s[0] for s in combination])
+            result_keys = combo_results.get(part_recovered, comb_keys)
+            combo_results[part_recovered] = result_keys.union(comb_keys)
+
+        if len(set(combo_results.keys())) != 1:
+            keys = set([s[0] for s in shares])
+            if minimum == 2 and shares_num == 3:
+                return None, True, None
+            for result in combo_results:
+                k = combo_results[result]
+                if len(k) == shares_num - 1:
+                    return result, True, keys.difference(k).pop()
+
+            return None, True, None # recovered_block, corruption_occured, bad_part
+\end{lstlisting}
+Nakon provjere prvog bloka oporavlja se tajna iz ostalih blokova te na kraju provjerava hash oporavljene tajne s hash-om 
+dobivenim u prvom bloku.
+
+Metoda oporavka tajne iz bloka ovisi o tome da li koristimo iste koeficijente za sve blokove ili svaki blok ima nasumične koeficijente.
+Ako svaki blok ima nasumične koeficijente tajna se oporavlja pomoću Lagrangeove interpolacije:
+\begin{lstlisting}
+    def _lagrange_interpolate(cls, x, x_s, y_s, p):
+        k = len(x_s)
+        assert k == len(set(x_s)), "points must be distinct"
+        def product_of_inputs(vals): 
+            accum = 1
+            for v in vals:
+                accum *= v
+            return accum
+        nums = []
+        dens = []
+        for i in range(k):
+            others = list(x_s)
+            cur = others.pop(i)
+            nums.append(product_of_inputs(x - o for o in others))
+            dens.append(product_of_inputs(cur - o for o in others))
+        den = product_of_inputs(dens)
+        num = sum([cls._divmod(nums[i] * den * y_s[i] % p, dens[i], p)
+                for i in range(k)])
+        return (cls._divmod(num, den, p) + p) % p
+\end{lstlisting}
+U suprotnom, ako se radi o prvom bloku prvo je potrebno pronaći polinom.
+Polinom pronalazimo koristeći Vietine formule u kojoj aritmetiku zamjenjujemo aritmetikom konačnih polja.
+\begin{lstlisting}
+def _recover_poly(cls, x_s, y_s, p):
+    k = len(x_s)
+    assert k == len(set(x_s)), "points must be distinct"
+    def product_of_inputs(vals): 
+        accum = 1
+        for v in vals:
+            accum *= v
+        return accum
+    temp_polys = [] 
+    dens = []
+    for i in range(k):
+        others = list(x_s)
+        cur = others.pop(i)
+        poly = cls._vieta_coef_from_root_mod(others, p)
+        temp_polys.append(poly)
+        dens.append(product_of_inputs(cur - o for o in others))
+    den = product_of_inputs(dens)
+    polys=[]
+    for i in range(len(temp_polys[0])):
+        num = sum([cls._divmod(temp_polys[j][i] * den * y_s[j] % p, dens[j], p) for j in range(k)])
+        polys.append((cls._divmod(num, den, p) + p) % p)
+    return polys
+\end{lstlisting}
+Nakon što je polinom nađen za sve ostale blokove, budući da su koeficijenti poznati, ostaje riješiti jednadžbu
+s jednom nepoznanicom.
+\begin{lstlisting}
+def _recover_secret_with_poly(x, y, poly, prime):
+    poly[0] = 0
+    accum = 0
+    for coeff in reversed(poly):
+        accum *= x
+        accum += coeff
+        accum %= prime
+    return (y - accum) % prime
+\end{lstlisting}
+\section{Spremanje podataka}
+Budući da se za spremanje podataka može koristiti nekoliko različitih rješenja, definirane su klase koje se ponašaju kao
+klijenti za spremanje podataka na različite poslužitelje.
+Svaki od tih klijenata osim same inicijalizacije mora definirati iste metode kako bi se u ostatku aplikacije mogli
+koristiti naizmjenično bez dodatne prilagodbe:
+\begin{description}[font=\quad$\bullet$ \bfseries]
+    \item[send\_share] prima podatke, veličinu originalne datoteke i naziv datoteke te sprema datoteku na poslužitelja
+    \item[receive\_share] prima naziv datoteke te dohvaća datoteku s poslužitelja
+    \item[delete\_share] prima naziv datoteke i briše datoteku s poslužitelja
+    \item[close] zatvara vezu s poslužiteljem
+\end{description}
+Trenutno su definirana tri klijenta: Dropbox, Folder i Socket.
+Dropbox klijent sprema datoteke na računalni oblak pružatelja usluge Dropbox.
+Komunikacija s oblakom obavlja se pomoću Dropbox Python seta alata (SDK).
+Inicijalizacija klijenta provjerava da li korisnik ima važeći token te u slučaju da ima stvara klasu za komunikaciju sa 
+računalnim oblakom. Ako token nije spremljen ili nije važeći preusmjerava korisnika da potvrdi
+da ima pristup uslugama računalnog oblaka putem mrežnog preglednika.
+
+Folder klijent sprema datoteke u računalnu mapu. Ovaj klijent je uglavnom osmišljen radi
+lakšeg testiranja, budući da ga se može koristiti za spremanje podataka na lokalnom računalu.
+Neke primjene za koje bi ovaj klijent mogao biti koristan je za spremanje podataka na računalo u mreži koje
+ima podignuti Samba poslužitelj, ili za spremanje datoteka na vanjske čvrste diskove.
+Inicijalizacija klijenta prima put do mape u koju će se spremati datoteke.
+
+Socket klijent sprema datoteke na poslužitelj koji drži podatke u radnoj memoriji.
+Za komunikaciju s poslužiteljem služi se pomoćnom klasom "SocketHelper" opisanoj u poglavlju "Određivanje parametara".
+
+\pagebreak
+\section{Praćenje promjena u odabranoj mapi}
+Za praćenje promjena u odabranoj mapi koristi se sučelje "watchdog"\cite{watchdog}.
+Prilikom pokretanja programa zadaje se računalna mapa na kojoj će se promatrati promijene (Slika \ref{fig:bash}).
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=1\textwidth]{bash_watched.png}
+    \caption{Prilikom pokretanja programa potrebno je kao prvi argument predati put do mape koju se promatra}
+    \label{fig:bash}
+\end{figure}
+Watchdog sučelje prati promjene te stvara događaj (\textit{eng. event}) kada se dogodi promjena u mapi poput:
+\begin{itemize}
+    \item Stvaranje nove datoteke
+    \item Brisanje postojeće datoteke
+    \item Promjene na postojećoj datoteci
+\end{itemize}
+
+Potrebno je definirati rukovatelja događajima (\textit{eng. event handler}) 
+koji će izvršiti instrukcije kada se dogodi promjena u mapi.
+\begin{lstlisting}
+class Handler(FileSystemEventHandler):
+    def __init__(self, window):
+        super().__init__()
+        self.window=window
+
+    def on_any_event(self, event):
+        basename = os.path.basename(event.src_path)
+        if event.is_directory or basename[0] == '.':
+            return None    
+        elif event.event_type == 'created' and not basename[0] == '_':
+            self.window.send_file(event.src_path)
+            self.window.populate_files()
+        elif event.event_type == 'deleted':
+            self.window.delete_remote_shares(basename)
+            self.window.populate_files()
+        elif event.event_type == 'modified' and not basename[0] == '_':
+            self.window.delete_remote_shares(basename)
+            self.window.send_file(event.src_path)
+            self.window.populate_files()
+\end{lstlisting}
+Prilikom pojavljivanja nove datoteke u mapi poziva se metoda koja će rastaviti podatke iz datoteke u dijelove i spremiti
+ih kao datoteke pomoću svakog od trenutno aktivnih klijenata.
+Kada je primijećeno brisanje neke od datoteka brišu se i dijelovi sa svakog od klijenata.
+Ako se dogodi promjena nad nekom od datoteka potrebno je ponovno izračunati dijelove 
+i spremiti ih tako da zamijene stare dijelove.
+
+\section{Grafičko sučelje}
+Iako će program pratiti promjene u promatranoj mapi, određenim opcijama pristupa se putem grafičkog sučelja
+Glavni prozor sučelja podijeljen je na dva dijela (Slika \ref{fig:main_window}):
+\begin{itemize}
+    \item upravljanje klijentima
+    \item upravljanje datotekama
+\end{itemize}
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=1\textwidth]{glavni_prozor.png}
+    \caption{Glavni prozor grafičkog sučelja}
+    \label{fig:main_window}
+\end{figure}
+\subsection{Upravljanje klijentima}
+Prikaz klijenata prikazuje popis klijenata koji se koriste pri dodavanju novih datoteka u promatranu mapu.
+Odabirom nekog od klijenata pojavljuje se skočni prozor (\textit{eng. pop-up window}) u kojemu je moguće odabrati
+brisanje klijenta (Slika \ref{fig:delete_popup}).
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.4\textwidth]{delete_popup.png}
+    \caption{Skočni prozor nakon odabira klijenta}
+    \label{fig:delete_popup}
+\end{figure}
+Akcija se prekida gašenjem skočnog prozora, a odabirom opcije "yes" potvrđuje se brisanje klijenta te se klijent miče sa popisa).
+Odabirom tipke "Add client" otvara se skočni prozor s izbornikom za dodavanje novog klijenta.
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.4\textwidth]{add_client_popup.png}
+    \caption{Skočni prozor s izbornikom odabira klijenta za dodati}
+    \label{fig:dodavanje_klijenta}
+\end{figure}
+Odabirom jedne od opcija otvara se skočni prozor za dodavanje odabrane vrste klijenta.
+Dodavanje klijenta za spajanje na mrežni priključak (\textit{eng. Socket})
+postiže se upisivanjem mrežne adrese mrežnog priključka i potvrđivanjem upisa (Slika \ref{fig:socket_popup}).
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.4\textwidth]{socket_popup.png}
+    \caption{Dodavanje klijenta za spajanje na mrežni priključak}
+    \label{fig:socket_popup}
+\end{figure}
+\FloatBarrier
+
+Dodavanje klijenta za zapisivanje u računalnu mapu može se obaviti ili upisivanje putanje do mape u polje za upis, ili odabirom opcije
+"Choose folder" re navigacijom do željene računalne mape (Slika \ref{fig:folder_popup}). 
+Nakon odabira mape potrebno je potvrditi odabir.
+
+\begin{figure}[h]
+    \centering
+    \subfloat[Korištenje grafičkog sučelja za odabir mape]{{\includegraphics[width=0.5\textwidth]{folder_popup_a.png}}}%
+    \centering
+    \subfloat[Upisivanje putanje u polje za upis]{{\includegraphics[width=0.4\textwidth]{folder_popup_b.png}}}%
+    \caption{Dodavanje klijenta za zapis u računalnu mapu}
+    \label{fig:folder_popup}
+\end{figure}
+\FloatBarrier
+
+Dodavanje klijenta za zapisivanje na Dropbox računalni oblak pokreće prozor koji daje upute za autorizirati aplikaciju za upravljanje mrežnim oblakom (Slika \ref{fig:dropbox_popup}).
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.6\textwidth]{dropbox_popup.png}
+    \caption{Dodavanje klijenta za zapisivanje na Dropbox}
+    \label{fig:dropbox_popup}
+\end{figure}
+Klikom na tekst otvara se mrežni preglednik te zahtjeva da se korisnik prijavi sa svojim Dropbox računom (Slika \ref{fig:dropbox_login}).
+Nakon prijave moguće je dobiti upozorenje kako aplikaciju koristi mali broj ljudi, ovo je očekivano budući da je ovo testna aplikacija (Slika \ref{fig:dropbox_warning}).
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.6\textwidth]{Dropbox_login.png}
+    \caption{Korištenje Dropbox klijenta zahtjeva pristup Dropbox računu}
+    \label{fig:dropbox_login}
+\end{figure}
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.6\textwidth]{dropbox_warning.png}
+    \caption{Upozorenje da je aplikacija s malim brojem korisnika}
+    \label{fig:dropbox_warning}
+\end{figure}
+Kako bi se aplikacija autorizirala potrebno joj je odobriti potrebne dozvole, te nakon što je dobiven autorizacijski kod (Slika \ref{fig:dropbox_access}), 
+upisati ga u skočni prozor od aplikacije te potvrditi (Slika \ref{fig:dropbox_popup}).
+\begin{figure}[h]
+    \centering
+    \subfloat[Autorizacija aplikacije za uređivanje datoteka na računalnom oblaku]{{\includegraphics[width=0.5\textwidth]{dropbox_author.png}}}%
+    \centering
+    \subfloat[Pristupni kod za autorizaciju aplikacije]{{\includegraphics[width=0.5\textwidth]{dropbox_acces.png}}}%
+    \caption{Autorizacija aplikacije za korištenje Dropbox usluga}
+    \label{fig:dropbox_access}
+\end{figure}
+
+Dodavanjem klijenta aplikacija mu dodjeljuje nasumični jedinstveni prirodni broj kao identifikaciju toga klijenta.
+Taj broj koristi se kao varijabla u stvaranju dijela koji će se poslati na uslugu, te oporavak datoteke iz dijelova.
+Nakon što je klijent stvoren dodaje se u popis klijenata di su vidljivi podaci o klijentu:
+\begin{itemize}
+    \item Vrsta klijenta
+    \item Identifikacija klijenta (putanja ili korisničko ime)
+    \item Jedinstveni identifikacijski broj klijenta
+\end{itemize}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.6\textwidth]{added_clients.png}
+    \caption{Dodani novi klijenti}
+    \label{fig:added_clients}
+\end{figure}
+\FloatBarrier
+\subsection{Upravljanje datotekama}
+Dodavanje i uklanjanje datoteka iz sustava izvodi se samim dodavanjem datoteka u promatranu mapu te micanjem datoteka iz te mape, 
+ali u glavnom prozoru aplikacije moguće su dodatne funkcionalnosti:
+\begin{itemize}
+    \item brisanje lokalne datoteke dok ostaje sačuvana u dijelovima na svim spojenim uslugama
+    \item Oporavak datoteke iz dijelova nakon što je lokalna datoteka pobrisana
+\end{itemize}
+Odabirom datoteke iz popisa otvara se skočni prozor koji nudi opciju da se obriše lokalna datoteka (Slika \ref{fig:delete_local}).
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.4\textwidth]{delete_local_popup.png}
+    \caption{Skočni prozor s opcijom za brisanje lokalne datoteke}
+    \label{fig:delete_local}
+\end{figure}
+Brisanjem lokalne datoteke na njenom mjestu ostaje datoteka istog naziva, samo s dodanim prefiksom "\_away\_"
+čiji je sadržaj popis klijenata korištenih za spremanje dijelova.
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.6\textwidth]{away_file.png}
+    \caption{Sadržaj datoteke nakon što je obrisan lokalni sadržaj}
+    \label{fig:away_file}
+\end{figure}
+Kako bi se oporavila datoteka potrebno je u glavnom izborniku odabrati datoteku sa "\_away\_" prefiksom te odabrati
+oporavak datoteke (Slika \ref{fig:retrieve_popup}), nakon nekog vremena obrisat će se datoteka s prefiksom "\_away\_" te zapisati originalna datoteka.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.4\textwidth]{retrieve_popup.png}
+    \caption{Skočni prozor s opcijom za oporavak datoteke}
+    \label{fig:retrieve_popup}
+\end{figure}
+\FloatBarrier
+Ako je na barem jednom od poslužitelja korumpirana datoteka, prilikom oporavka iskače upozorenje.
+Moguća su dva scenarija (Slika \ref{fig:corrupted_popup}), ako je moguće odrediti koji je to dio korumpiran, datoteka će biti oporavljena
+te će korisnik biti obaviješten koji klijent je odgovoran za dio koji sadrži korumpirane podatke.
+Ako se ne može odrediti koji je dio korumpiran datoteka neće biti oporavljena te će korisnik biti
+obaviješten o tome da je primijećena korupcija te da oporavak nije bio uspješan.
+
+\begin{figure}[h]
+    \centering
+    \subfloat[Datoteka je uspješno oporavljena unatoč korupciji]{{\includegraphics[width=0.5\textwidth]{corrupted_recovered.png}}}%
+    \centering
+    \subfloat[Datoteka nije uspješno dohvaćena]{{\includegraphics[width=0.5\textwidth]{corrupted.png}}}%
+    \caption{Upozorenje o pojavi korumpiranog dijela na nekim od poslužitelja}
+    \label{fig:corrupted_popup}
+\end{figure}
+
+
+\chapter{Zaključak}
+U današnje vrijeme većina ljudi uvijek imaju pristup internetu, te barem dva računalna uređaja (primjerice računalo i pametni mobilni telefon).
+Kako bi jednostavno pristupali podacima sa bilo kojeg uređaja, te ako je potrebno, jednostavno podijelili određene
+podatke s trećom stranom, sve više ljudi koristi spremanje podataka u računalni oblak.
+Ako je za te podatke iznimno bitno da su uvijek dostupni nije dovoljno vjerovati jednom pružatelju usluga
+nego je potrebno spremati podatke na nekoliko računalnih oblaka.
+Problem koji time nastaje je smanjenje sigurnosti podataka.
+Rješenje tomu je uporaba Shamirove sheme za podjelu tajni.
+Programsko ostvarenje napravljeno za ovaj diplomski rad omogućuje ras podjelu tajni na više različitih poslužitelja,
+oporavak tajne iz podskupa dijelova te detekciju izmijenjenih dijelova na poslužiteljima.
+Budući da je od računalnih oblaka trenutno podržan samo Dropbox, u daljnjoj implementaciji ovog rješenja bilo bi potrebno dodati
+nove klijente za upravljanje podacima na računalnim oblacima drugih pružatelja usluge.
+Također kod podjele datoteke u blokove, što je bitan dio rada programa, određene su optimalne veličine bloka samo
+do veličine od 1GB, te za oporavak tajne testiran samo na jednom računalu. Potrebno bi bilo odrediti koje su optimalne veličine blokova 
+za veće datoteke, te utječe li konfiguracija računala na odabir optimalne veličine bloka.
+
+\bibliography{literatura}
+\bibliographystyle{fer}
+
+\begin{sazetak}
+Sve više ljudi sprema podatke na računalni oblak kako bi si pojednostavili
+pristup podacima s većeg broja uređaja, uz osiguranu dostupnost podataka i jednostavnog povećanja kapaciteta spremnika na zahtjev, 
+uz uvjet da su spojeni na mrežu. Problemi koji pritom mogu nastati su potencijalna ranjivost podataka koja nastaje 
+upravo kao rezultat jednostavnog pristupa podacima, te mogući pad dostupnosti sa strane pružatelja usluge u slučaju da 
+je došlo do tehničkih problema na njihovim poslužiteljima, ili u slučaju ukidanja usluge. Problem sigurnosti rješava se enkripcijom,
+a dostupnosti redundancijom. Budući da redundancija narušava sigurnost najbolje je koristiti sustave koji omogućuju oboje,
+osiguravajući da pojedina lokacija na kojoj su spremljeni podaci ne može uzrokovati narušavanje sigurnosti podataka.
+U sklopu rada izrađeno je programsko rješenje postignuto koristeći Shamirovu shemu podjele tajni.
+Takav sustav omogućuje podjelu podataka u \(n\) dijelova kako bi se spremili na \(n\) različitih poslužitelja, 
+te oporavak tajne iz \(k, k<n\) dijelova, uz svojstvo da napadač ne može doznati ništa o podacima ako ima manje od \(k\) dijelova.
+Također, sustav može prepoznati ako su neki od dijelova izmjenjeniji nakon slanja na poslužitelj,
+te će u nekim slučajevima čak i prepoznati na kojim poslužiteljima se nalaze izmijenjeni dijelovi, te oporaviti tajnu koristeći samo 
+neizmijenjene dijelove.
+Budući da napadač ne može dobiti nikakve informacije o tajni ako ima manje od \(k\) dijelova, ovakav sustav
+uvelike povećava sigurnost podataka uz distribuirano spremanje podataka.
+Kako bi se ubrzao proces oporavka tajni, uvedena je mogućnost stvaranja dijelova iz svih blokova datoteke koristeći
+iste koeficijente polinoma. Uz dobro odabrane veličine blokova, takav pristup ostvaruje značajno ubrzanje rada algoritma.
+
+\kljucnerijeci{Shamirova shema podjele tajni, tajno dijeljenje, računalni oblak, spremanje podataka, enkripcija, redundancija}
+\end{sazetak}
+\pagebreak
+% TODO: Navedite naslov na engleskom jeziku.
+\engtitle{Distributed file system based on Shamir secret sharing scheme}
+\begin{abstract}
+More and more people are storing their data in cloud storage as a way to access that data on multiple devices
+with assured availability and simple way of securing necessary storage capacity that is needed.
+The problems that might arise if using single service provider for cloud storage are potential
+security breach of data as a result of a simple access to cloud, and possible failure of availability as a result of 
+technical difficulties on the providers side, or removal of service.
+Security concerns can be fixed with encryption, and availability with redundancy.
+Since redundancy generally lowers the security, it is best to use system which enables both
+by ensuring that data breach of a single service doesnt offer access to data.
+As a solution to this a program has been written which provides such system using Shamirs secret sharing scheme.
+Such a system splits data into \(n\) parts to store on \(n\) different data servers,
+and recovery of original data from \(k, k<n\) parts, while assuring that having less than \(k\) parts doesnt
+offer any information of original data.
+Also this system can recognise if some of the parts were corrupted after sending to the server,
+and in some cases find on which server was the corrupted file stored, recovering data from all other parts.
+Since attacker cannot get information about original data when having less than \(k\) parts, this system greatly
+improves security of data stored on distributed storage. To speed up data recovery,
+there is an option to create all parts from blocks of the same file using same polynomial coefficients.
+With good choice of the block size, such implementation greatly shortens time needed to recover files from shares.
+
+\keywords{Shamir secret sharing, secret sharing, cloud computing, cloud storage, encryption, redundancy}
+\end{abstract}
+
+\end{document}

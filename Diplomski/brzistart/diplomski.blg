@@ -1,0 +1,46 @@
+This is BibTeX, Version 0.99d (TeX Live 2018)
+Capacity: max_strings=100000, hash_size=100000, hash_prime=85009
+The top-level auxiliary file: diplomski.aux
+The style file: fer.bst
+Database file #1: literatura.bib
+You've used 16 entries,
+            2773 wiz_defined-function locations,
+            668 strings with 6837 characters,
+and the built_in function-call counts, 5380 in all, are:
+= -- 475
+> -- 229
+< -- 14
++ -- 87
+- -- 69
+* -- 322
+:= -- 840
+add.period$ -- 61
+call.type$ -- 16
+change.case$ -- 71
+chr.to.int$ -- 14
+cite$ -- 32
+duplicate$ -- 263
+empty$ -- 521
+format.name$ -- 87
+if$ -- 1138
+int.to.chr$ -- 3
+int.to.str$ -- 1
+missing$ -- 4
+newline$ -- 101
+num.names$ -- 64
+pop$ -- 188
+preamble$ -- 1
+purify$ -- 55
+quote$ -- 0
+skip$ -- 214
+stack$ -- 0
+substring$ -- 35
+swap$ -- 22
+text.length$ -- 0
+text.prefix$ -- 0
+top$ -- 0
+type$ -- 176
+warning$ -- 0
+while$ -- 49
+width$ -- 0
+write$ -- 228
